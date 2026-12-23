@@ -1,28 +1,38 @@
 #!/bin/bash
-################################################################################
-# Author: Ellie Romero
-# Version: 6.3.0
-# Last Updated: 11/20/2024
 #
-# Purpose:
-#   Detects if a Mac's built-in microphone is physically disabled
-#   Multi-layer validation: Hardware detection + Software verification
+# microphone_check.sh
 #
-# Return Values:
-#   "Available and Working"       - Microphone present and functional
-#   "Unavailable or Disabled"     - Physically disabled (target detection)
-#   "Available but Restricted"    - Hardware present, software blocked
-#   "External Microphone Detected"- Built-in disabled, external active
-#   "Not Applicable"              - Model has no built-in microphone
+# Author:   Ellie Romero (https://github.com/SudoSunshine)
+# Version:  6.3.0
+# Updated:  2024-11-20
 #
-# Compatibility:
-#   - macOS 11+ (Big Sur through Sequoia)
-#   - Intel and Apple Silicon Macs
-#   - No external dependencies
+# Detects whether a Mac's built-in microphone is physically disabled. Checks the
+# hardware first, then the software, and combines both into one status.
+# Built for a Jamf Pro Extension Attribute.
 #
-# For: Jamf Pro Extension Attribute
+# Run:      Jamf Pro Extension Attribute, or: ./microphone_check.sh
+# Requires: macOS 11 or later, Intel or Apple silicon. No extra tools.
+#           The TCC check runs sudo sqlite3, so a manual run asks for your password.
+#
+# Parameters: none
+#
+# Output:   One line in <result> tags, one of:
+#   Available and Working          Microphone present and functional
+#   Unavailable or Disabled        Physically disabled (the target detection)
+#   Available but Restricted       Hardware present, software blocked
+#   External Microphone Detected   Built-in disabled, external microphone active
+#   Not Applicable                 Model has no built-in microphone
+#   Unknown Status                 Hardware and software results did not match a case
+#
+# Exit codes:
+#   0  Always. The status is in the output.
 ################################################################################
 
+# ============================================================================
+# 1. Helpers
+# ============================================================================
+# 1.1 check_hardware_presence: return 0 if a built-in audio input is found.
+# Checks system_profiler, then ioreg and the device tree. Returns: 0 found, 1 not found.
 check_hardware_presence() {
     if system_profiler SPAudioDataType 2>/dev/null | \
        grep -A30 "Input Device" | \
@@ -56,6 +66,9 @@ check_hardware_presence() {
     return 1
 }
 
+# 1.2 check_software_functionality: return 0 if the audio system and microphone look usable.
+# Needs both critical checks (coreaudiod running, built-in input selected or readable)
+# and at least 2 of 4 supporting checks (audio drivers, MDM restriction, TCC, recent audio errors).
 check_software_functionality() {
     local CRITICAL_PASSED=0
     local SUPPORTIVE_PASSED=0
@@ -127,6 +140,12 @@ check_software_functionality() {
     fi
 }
 
+# ============================================================================
+# 2. Main
+# ============================================================================
+# 2.1 perform_microphone_detection: print the microphone status, from the hardware and software
+#     results.
+# Models without a built-in microphone print Not Applicable.
 perform_microphone_detection() {
     local MODEL
     MODEL=$(sysctl -n hw.model 2>/dev/null)
